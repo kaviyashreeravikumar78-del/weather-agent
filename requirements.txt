@@ -1,0 +1,5 @@
+requests
+beautifulsoup4
+apscheduler>=3.10,<4
+python-dotenv
+tzdata
