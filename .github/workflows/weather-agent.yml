@@ -45,7 +45,7 @@ jobs:
 
       - name: Install playwright browsers (if needed)
         run: |
-          if [ -f ".venv/bin/playwright" ]; then .venv/bin/playwright install; fi
+          if (Test-Path ".venv\Scripts\playwright.exe") { .venv\Scripts\playwright.exe install }
 
       - name: Environment variables
         run: |
@@ -85,7 +85,7 @@ jobs:
           IMAP_HOST: ${{ secrets.IMAP_HOST }}
           IMAP_PORT: ${{ secrets.IMAP_PORT }}
         run: |
-          .venv\Scripts\python agent.py
+          python agent.py
 
       - name: Upload report artifact
         if: always()
