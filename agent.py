@@ -27,6 +27,9 @@ PASSWORD = env("EMAIL_APP_PASSWORD").replace(" ", "")
 AUTHORIZED = [a.strip().lower() for a in env("AUTHORIZED_EMAIL").split(",") if a.strip()]
 IMD_URL = env("IMD_URL", "https://city.imd.gov.in/citywx/city_weather_test.php?id=43321")
 IMD_STATION = env("IMD_STATION", "11.0331,77.0497")
+NEWS_API_KEY = env("NEWS_API_KEY", "")
+NEWS_SOURCE_INTERNATIONAL = env("NEWS_SOURCE_INTERNATIONAL", "bbc-news")
+NEWS_SOURCE_INDIAN = env("NEWS_SOURCE_INDIAN", "times-of-india")
 scheduler = BackgroundScheduler(timezone=TZ)
 
 
@@ -233,6 +236,28 @@ def uv_label(uv):
     return "Extreme"
 
 
+def fetch_news():
+    """Fetch international and Indian news top 2 each. Returns (intl_news, indian_news)."""
+    if not NEWS_API_KEY:
+        return ["No API key"], ["No API key"]
+    try:
+        # International news
+        intl_url = f"https://newsapi.org/v2/top-headlines?source={NEWS_SOURCE_INTERNATIONAL}&language=en&apiKey={NEWS_API_KEY}"
+        intl_r = requests.get(intl_url, timeout=10).json()
+        intl_articles = intl_r.get("articles", [])[:2]
+        intl_news = [a["title"] for a in intl_articles] if intl_articles else ["No international news"]
+
+        # Indian news
+        ind_url = f"https://newsapi.org/v2/top-headlines?source={NEWS_SOURCE_INDIAN}&language=en&apiKey={NEWS_API_KEY}"
+        ind_r = requests.get(ind_url, timeout=10).json()
+        ind_articles = ind_r.get("articles", [])[:2]
+        indian_news = [a["title"] for a in ind_articles] if ind_articles else ["No Indian news"]
+
+        return intl_news, indian_news
+    except Exception as e:
+        return [f"Error fetching intl news: {e}"], [f"Error fetching Indian news: {e}"]
+
+
 def format_hour_ranges(hours):
     """Collapse sorted ['06:00', '07:00', '08:00'] slots into ['06:00 - 08:00']."""
     nums = sorted({int(h[:2]) for h in hours})
@@ -250,7 +275,7 @@ def format_hour_ranges(hours):
 
 
 def advice(code, high, low, rain, wind, uv, humidity, good_hours):
-    """Return concise, actionable tips. None values are skipped."""
+    """Return concise, actionable weather tips. None values are skipped."""
     tips = []
     if rain is not None and rain >= 40:
         tips.append(f"Carry an umbrella ({rain}% rain chance).")
@@ -263,8 +288,6 @@ def advice(code, high, low, rain, wind, uv, humidity, good_hours):
             tips.append("Stay hydrated and drink water regularly.")
     if uv is not None and uv >= 6:
         tips.append(f"Use sun protection around midday (UV {uv}).")
-    if (rain or 0) >= 60 or (wind or 0) >= 35 or code in (45, 48) or (code or 0) >= 95:
-        tips.append("Allow extra time for your commute.")
     if good_hours:
         tips.append(f"Best outdoor window: {format_hour_ranges(good_hours)}.")
     return tips
@@ -333,6 +356,8 @@ def collect_report(lat, lon, place, forecast="today", question=None):
     if imd_data is None:
         log(imd_status)
 
+    intl_news, indian_news = fetch_news()
+
     summary = None
     if env("GROQ_API_KEY"):
         uv_val = d.get("uv_index_max")
@@ -390,6 +415,8 @@ def collect_report(lat, lon, place, forecast="today", question=None):
         "imd": imd_data,
         "summary": summary,
         "is_question": bool(question and "?" in question),
+        "intl_news": intl_news,
+        "indian_news": indian_news,
         "retrieved": datetime.now(TZ).strftime("%d %b %Y, %H:%M %Z"),
     }
 
@@ -413,15 +440,20 @@ def render_report_text(r):
         lines += ["", f"{label}: {r['summary']}"]
     if r["tips"]:
         lines += ["", "Good to know:"] + [f"- {t}" for t in r["tips"]]
+    if r.get("intl_news") and r["intl_news"][0] not in ("No API key", "Error fetching intl news"):
+        lines += ["", "International News:"]
+        for title in r["intl_news"]:
+            lines.append(f"  • {title}")
+    if r.get("indian_news") and r["indian_news"][0] not in ("No API key", "Error fetching Indian news"):
+        lines += ["", "Indian News Top 2:"]
+        for title in r["indian_news"]:
+            lines.append(f"  • {title}")
     if r["hourly"]:
         lines += ["", "Hourly outlook:"] + [
             f"  {row['time']}  {fmt_val(row['temp'], '°C')}  Rain {fmt_val(row['rain'], '%')}  "
             f"Humidity {fmt_val(row['humidity'], '%')}"
             for row in r["hourly"]
         ]
-    if r["imd"]:
-        imd = r["imd"]
-        lines += ["", f"IMD ({imd['issued']}): {imd['summary']}, {imd['min']}–{imd['max']} °C"]
     lines += ["", f"Open-Meteo (CC BY 4.0) · Updated {r['retrieved']}"]
     return "\n".join(lines)
 
@@ -579,6 +611,27 @@ def render_report_html(r):
             f"<ul style='margin:0;padding:0;list-style:none;'>{items}</ul></div>"
         )
 
+    if r.get("intl_news") and r["intl_news"][0] not in ("No API key", "Error fetching intl news"):
+        intl_news_links = "<br>".join([_esc(t) for t in r['intl_news'][1:]]) if len(r['intl_news']) > 1 else ""
+        sections.append(
+            "<div style='padding:14px 24px 4px;'>"
+            "<div style='font-size:11px;font-weight:700;letter-spacing:0.06em;"
+            "text-transform:uppercase;color:#64748b;margin-bottom:6px;'>International News</div>"
+            f"<p style='margin:0;padding:0;color:#1e293b;'>{_esc(r['intl_news'][0])}</p>"
+            f"<p style='margin:0;padding:0;color:#1e293b;'>{intl_news_links}</p>"
+            "</div>"
+        )
+    if r.get("indian_news") and r["indian_news"][0] not in ("No API key", "Error fetching Indian news"):
+        indian_news_links = "<br>".join([_esc(t) for t in r['indian_news'][1:]]) if len(r['indian_news']) > 1 else ""
+        sections.append(
+            "<div style='padding:14px 24px 4px;'>"
+            "<div style='font-size:11px;font-weight:700;letter-spacing:0.06em;"
+            "text-transform:uppercase;color:#64748b;margin-bottom:6px;'>Indian News Top 2</div>"
+            f"<p style='margin:0;padding:0;color:#1e293b;'>{_esc(r['indian_news'][0])}</p>"
+            f"<p style='margin:0;padding:0;color:#1e293b;'>{indian_news_links}</p>"
+            "</div>"
+        )
+
     if r["hourly"]:
         rows_html = []
         last_idx = len(r["hourly"]) - 1
@@ -614,18 +667,6 @@ def render_report_html(r):
         )
     else:
         sections.append("<div style='height:14px;'></div>")
-
-    if r["imd"]:
-        imd = r["imd"]
-        sections.append(
-            "<div style='padding:0 24px 16px;'>"
-            "<div style='background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;"
-            "padding:10px 14px;font-size:12.5px;color:#334155;line-height:1.45;'>"
-            f"<strong>IMD Official</strong> ({_esc(imd['issued'])}): "
-            f"{_esc(imd['summary'])} &middot; {_esc(imd['min'])}–{_esc(imd['max'])}°C "
-            f"<a href='{_esc(imd['url'])}' style='color:#2563eb;text-decoration:none;'>Source</a>"
-            "</div></div>"
-        )
 
     return _email_shell(
         make_weather_subject(r),
@@ -1026,13 +1067,9 @@ MENU = """
        AI WEATHER AGENT
 ================================
 1. Enter natural-language instruction
-2. Get weather now
-3. Set location coordinates
-4. View scheduled tasks
-5. Cancel a scheduled task
-6. Test connections
+2. Set scheduled time & send weather
 7. Start autonomous email agent
-8. Exit
+3. Exit
 """
 
 
@@ -1049,23 +1086,11 @@ def main():
             if choice == "1":
                 print(handle(input("Instruction: ")))
             elif choice == "2":
-                print(build_report(*resolve({})))
-            elif choice == "3":
-                set_coordinates(input("Latitude: "), input("Longitude: "))
-                print("Saved.")
-            elif choice == "4":
-                print(list_schedules())
-            elif choice == "5":
-                print(list_schedules())
-                print(cancel(input("Schedule number: ").strip().lstrip("#")))
-            elif choice == "6":
-                test_connections()
+                print(handle(input("Instruction (e.g., 'send weather at 12pm daily'): ")))
             elif choice == "7":
                 email_agent()
-            elif choice == "8":
-                break
             else:
-                print("Choose 1-8.")
+                break
         except (KeyboardInterrupt, EOFError):
             break
         except Exception as e:

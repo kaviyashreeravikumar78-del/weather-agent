@@ -1,0 +1,96 @@
+name: Weather Agent Daily Report
+
+on:
+  schedule:
+    # Runs daily at 12:00 PM IST (Asia/Kolkata)
+    - cron: "0 7 * * *"  # 12:00 PM IST = 07:00 UTC
+  workflow_dispatch:
+    # Allows manual triggering from the Actions tab
+    inputs:
+      reason:
+        description: 'Reason for manual trigger'
+        required: false
+        default: 'Manual trigger'
+
+jobs:
+  weather-report:
+    runs-on: windows-latest
+    # Use Python 3.12 for compatibility
+    strategy:
+      matrix:
+        python-version: ["3.12"]
+
+    steps:
+      - name: Cancel ongoing runs
+        uses: sty cancel-job@v1
+        with:
+          access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cancel any running workflow run
+        uses: sty cancel-run@v1
+        with:
+          access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install playwright browsers (if needed)
+        run: |
+          if [ -f ".venv/bin/playwright" ]; then .venv/bin/playwright install; fi
+
+      - name: Environment variables
+        run: |
+          echo "GROQ_API_KEY=$GROQ_API_KEY" >> $GITHUB_ENV
+          echo "EMAIL_ADDRESS=$EMAIL_ADDRESS" >> $GITHUB_ENV
+          echo "EMAIL_APP_PASSWORD=$EMAIL_APP_PASSWORD" >> $GITHUB_ENV
+          echo "AUTHORIZED_EMAIL=$AUTHORIZED_EMAIL" >> $GITHUB_ENV
+          echo "DEFAULT_LOCATION=$DEFAULT_LOCATION" >> $GITHUB_ENV
+          echo "IMD_URL=$IMD_URL" >> $GITHUB_ENV
+          echo "IMD_STATION=$IMD_STATION" >> $GITHUB_ENV
+          echo "NEWS_API_KEY=$NEWS_API_KEY" >> $GITHUB_ENV
+          echo "NEWS_SOURCE_INTERNATIONAL=$NEWS_SOURCE_INTERNATIONAL" >> $GITHUB_ENV
+          echo "NEWS_SOURCE_INDIAN=$NEWS_SOURCE_INDIAN" >> $GITHUB_ENV
+          echo "DEFAULT_TIMEZONE=$DEFAULT_TIMEZONE" >> $GITHUB_ENV
+          echo "DEFAULT_USER_NAME=$DEFAULT_USER_NAME" >> $GITHUB_ENV
+          echo "SMTP_HOST=$SMTP_HOST" >> $GITHUB_ENV
+          echo "SMTP_PORT=$SMTP_PORT" >> $GITHUB_ENV
+          echo "IMAP_HOST=$IMAP_HOST" >> $GITHUB_ENV
+          echo "IMAP_PORT=$IMAP_PORT" >> $GITHUB_ENV
+
+      - name: Run weather agent
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
+          EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
+          AUTHORIZED_EMAIL: ${{ secrets.AUTHORIZED_EMAIL }}
+          DEFAULT_LOCATION: ${{ secrets.DEFAULT_LOCATION }}
+          IMD_URL: ${{ secrets.IMD_URL }}
+          IMD_STATION: ${{ secrets.IMD_STATION }}
+          NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
+          NEWS_SOURCE_INTERNATIONAL: ${{ secrets.NEWS_SOURCE_INTERNATIONAL }}
+          NEWS_SOURCE_INDIAN: ${{ secrets.NEWS_SOURCE_INDIAN }}
+          DEFAULT_TIMEZONE: ${{ secrets.DEFAULT_TIMEZONE }}
+          DEFAULT_USER_NAME: ${{ secrets.DEFAULT_USER_NAME }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          IMAP_HOST: ${{ secrets.IMAP_HOST }}
+          IMAP_PORT: ${{ secrets.IMAP_PORT }}
+        run: |
+          .venv\Scripts\python agent.py
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weather-report
+          path: weather.db
