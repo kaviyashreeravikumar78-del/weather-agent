@@ -12,6 +12,10 @@ on:
         required: false
         default: 'Manual trigger'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   weather-report:
     runs-on: windows-latest
@@ -22,12 +26,7 @@ jobs:
 
     steps:
       - name: Cancel ongoing runs
-        uses: sty cancel-job@v1
-        with:
-          access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cancel any running workflow run
-        uses: sty cancel-run@v1
+        uses: styfle/cancel-workflow-action@v1
         with:
           access_token: ${{ secrets.GITHUB_TOKEN }}
 
